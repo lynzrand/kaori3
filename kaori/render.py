@@ -71,7 +71,7 @@ def img_to_rows(img: PIL.Image.Image) -> list[bytes]:
     return rows
 
 
-def render_text(t: str) -> list[bytes]:
+def render_text(t: str, width_px: int) -> list[bytes]:
     """
     Renders the given text interpreted as Markdown, and output a list of byte
     buffers, each representing a line of the rendered text in 1-bit big-endian
@@ -86,7 +86,7 @@ def render_text(t: str) -> list[bytes]:
             context = browser.launch_persistent_context(
                 tmpdir,
                 headless=True,
-                viewport=PS.ViewportSize(width=48 * 8, height=240),
+                viewport=PS.ViewportSize(width=width_px, height=1),
             )
             page = context.new_page()
             page.set_content(template)

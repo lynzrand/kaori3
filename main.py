@@ -26,7 +26,7 @@ def main():
     printer.write_command(Initialize())
     printer.write_command(SetPrintWidth(48))
 
-    data = render.render_text(TEST_DATA)
+    data = render.render_text(TEST_DATA, 48 * 8)
 
     for row in data:
         printer.write_command(PrintRow(row))
