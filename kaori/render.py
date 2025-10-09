@@ -3,6 +3,7 @@ import tempfile
 from typing import cast
 import lxml.html
 from lxml.html import builder as E
+import marko
 import playwright.sync_api as PS
 import PIL
 import PIL.Image
@@ -10,14 +11,17 @@ import PIL.ImagePalette
 
 
 def mk_template(t: str) -> str:
+    md_parsed = marko.convert(t)
+    lxml_md = lxml.html.fromstring(md_parsed)
+
     doc = E.HTML(
         E.HEAD(
             E.META(charset="utf-8"),
             E.META(name="viewport", content="width=device-width, initial-scale=1"),
             E.STYLE("""
                 body {
-                    font-family: "Unifont";
-                    font-size: 32px;
+                    font-family: "Inter", "Noto Sans SC", "Source Han Sans CN", sans-serif;
+                    font-size: 24px;
                     line-height: 1;
                     margin: 0;
                     margin-bottom: auto;
@@ -26,7 +30,7 @@ def mk_template(t: str) -> str:
                 }
             """),
         ),
-        E.BODY(E.P(t)),
+        E.BODY(lxml_md),
     )
     return cast(str, lxml.html.tostring(doc, encoding="unicode"))
 
@@ -69,8 +73,9 @@ def img_to_rows(img: PIL.Image.Image) -> list[bytes]:
 
 def render_text(t: str) -> list[bytes]:
     """
-    Renders the given text, and output a list of byte buffers, each representing
-    a line of the rendered text in 1-bit big-endian format.
+    Renders the given text interpreted as Markdown, and output a list of byte
+    buffers, each representing a line of the rendered text in 1-bit big-endian
+    format.
     """
 
     template = mk_template(t)
@@ -79,15 +84,15 @@ def render_text(t: str) -> list[bytes]:
         browser = choose_a_browser_for_me(p)
         with tempfile.TemporaryDirectory() as tmpdir:
             context = browser.launch_persistent_context(
-                tmpdir, headless=True, viewport=PS.ViewportSize(width=480, height=240)
+                tmpdir,
+                headless=True,
+                viewport=PS.ViewportSize(width=48 * 8, height=240),
             )
             page = context.new_page()
             page.set_content(template)
             # Wait for fonts to load
             page.evaluate("document.fonts.ready")
             # Set viewport height to full page height
-            height = page.evaluate("document.body.scrollHeight")
-            page.set_viewport_size({"width": 480, "height": height})
             screenshot = page.screenshot(type="png", full_page=True)
 
             context.close()
