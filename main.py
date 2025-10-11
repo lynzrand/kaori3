@@ -11,7 +11,7 @@ from kaori.commands import (
 )
 from kaori.usb import get_printer
 import PIL.Image
-from PIL.Image import Resampling, Dither
+from PIL.Image import Resampling
 
 
 def _print_rows(rows: list[bytes], width_chars: int, feed_lines: int) -> None:
@@ -58,8 +58,7 @@ def cmd_print_img(args: argparse.Namespace) -> None:
         # Maintain aspect ratio while fitting to exact printer width in pixels
         new_height = max(1, round(img.height * (width_px / img.width)))
         img = img.resize((width_px, new_height), resample=Resampling.LANCZOS)
-    # Dither to 1-bit for the printer
-    img = img.convert("1", dither=Dither.FLOYDSTEINBERG)
+    # Dithering handled in rendering module
     rows = render.img_to_rows(img)
     _print_rows(rows, width_chars, args.feed)
 

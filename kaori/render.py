@@ -8,6 +8,25 @@ import playwright.sync_api as PS
 import PIL
 import PIL.Image
 import PIL.ImagePalette
+from PIL.Image import Dither
+import PIL.ImageEnhance
+
+STYLE = """\
+body {
+    font-family: "Inter", "Noto Sans SC", "Source Han Sans CN", sans-serif;
+    font-weight: 600;
+    font-size: 24px;
+    line-height: 1;
+    margin: 0;
+    margin-bottom: auto;
+    padding: 0;
+    height: auto;
+}
+
+pre, code {
+    font-family: "Iosevka Dust", "Iosevka";
+}
+"""
 
 
 def mk_template(t: str) -> str:
@@ -18,17 +37,7 @@ def mk_template(t: str) -> str:
         E.HEAD(
             E.META(charset="utf-8"),
             E.META(name="viewport", content="width=device-width, initial-scale=1"),
-            E.STYLE("""
-                body {
-                    font-family: "Inter", "Noto Sans SC", "Source Han Sans CN", sans-serif;
-                    font-size: 24px;
-                    line-height: 1;
-                    margin: 0;
-                    margin-bottom: auto;
-                    padding: 0;
-                    height: auto;
-                }
-            """),
+            E.STYLE(STYLE),
         ),
         E.BODY(lxml_md),
     )
@@ -52,10 +61,18 @@ def choose_a_browser_for_me(p: PS.Playwright) -> PS.BrowserType:
 
 
 def img_to_rows(img: PIL.Image.Image) -> list[bytes]:
-    """Convert a 1-bit PIL image to a list of byte rows in big-endian bit order."""
-
+    """Convert an image to thermal-printer rows.
+    - If not 1-bit, convert to L, darken slightly, then Floyd–Steinberg dither to 1-bit.
+    - Output rows are bytes in big-endian bit order (1=black).
+    """
+    # Ensure 1-bit with pre-dither adjustments
     if img.mode != "1":
-        raise ValueError("Image must be in 1-bit mode ('1')")
+        if img.mode != "L":
+            img = img.convert("L")
+        # Darken to avoid light dithers that print poorly
+        # img = PIL.ImageEnhance.Brightness(img).enhance(0.9)
+        img = PIL.ImageEnhance.Contrast(img).enhance(1.5)
+        img = img.convert("1", dither=Dither.FLOYDSTEINBERG)
 
     width, height = img.size
 
@@ -98,9 +115,7 @@ def render_text(t: str, width_px: int) -> list[bytes]:
             context.close()
 
     # Parse the PNG to in-memory buffer
-    img = PIL.Image.open(BytesIO(screenshot))
-    # Dither to 1-bit
-    img2 = img.convert("1", dither=PIL.Image.Dither.FLOYDSTEINBERG)
+    img = PIL.Image.open(BytesIO(screenshot)).convert("L")
 
-    rows = img_to_rows(img2)
+    rows = img_to_rows(img)
     return rows
