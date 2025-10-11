@@ -1,3 +1,7 @@
+import argparse
+import sys
+from typing import Optional
+
 from kaori import render
 from kaori.commands import (
     Initialize,
@@ -6,32 +10,107 @@ from kaori.commands import (
     FeedLines,
 )
 from kaori.usb import get_printer
+import PIL.Image
+from PIL.Image import Resampling, Dither
 
 
-TEST_DATA = """\
-Four score and seven years ago our fathers brought forth on this continent, a new nation, conceived in Liberty, and dedicated to the proposition that all men are created equal.
+def _print_rows(rows: list[bytes], width_chars: int, feed_lines: int) -> None:
+    """Common routine to send rows to the printer with setup and teardown."""
+    width_chars = int(width_chars)
+    feed_lines = int(feed_lines)
+    with get_printer() as printer:
+        printer.write_command(Initialize())
+        printer.write_command(SetPrintWidth(width_chars))
+        for row in rows:
+            printer.write_command(PrintRow(row))
+        if feed_lines > 0:
+            printer.write_command(FeedLines(feed_lines))
 
-Now we are engaged in a great civil war, testing whether that nation, or any nation so conceived and so dedicated, can long endure. We are met on a great battle-field of that war. We have come to dedicate a portion of that field, as a final resting place for those who here gave their lives that that nation might live. It is altogether fitting and proper that we should do this.
 
-But, in a larger sense, we can not dedicate -- we can not consecrate -- we can not hallow -- this ground. The brave men, living and dead, who struggled here, have consecrated it, far above our poor power to add or detract. The world will little note, nor long remember what we say here, but it can never forget what they did here. It is for us the living, rather, to be dedicated here to the unfinished work which they who fought here have thus far so nobly advanced. It is rather for us to be here dedicated to the great task remaining before us -- that from these honored dead we take increased devotion to that cause for which they gave the last full measure of devotion -- that we here highly resolve that these dead shall not have died in vain -- that this nation, under God, shall have a new birth of freedom -- and that government of the people, by the people, for the people, shall not perish from the earth.
+def _read_markdown_input(text: Optional[str], file: Optional[str]) -> str:
+    """
+    Resolve markdown input from one of:
+      1) --text/-t argument (highest priority)
+      2) file path ("-" means stdin)
+      3) stdin (when file is omitted)
+    """
+    if text is not None:
+        return text
+    if file is None or file == "-":
+        return sys.stdin.read()
+    with open(file, "r", encoding="utf-8") as f:
+        return f.read()
 
-Abraham Lincoln  
-November 19, 1863
-"""
+
+def cmd_print_md(args: argparse.Namespace) -> None:
+    width_chars: int = 48
+    width_px = 48 * 8
+    md_text = _read_markdown_input(args.text, args.file)
+    rows = render.render_text(md_text, width_px)
+    _print_rows(rows, width_chars, args.feed)
 
 
-def main():
-    printer = get_printer()
+def cmd_print_img(args: argparse.Namespace) -> None:
+    width_chars: int = 48
+    width_px = 48 * 8
+    img = PIL.Image.open(args.file).convert("L")
+    if img.width != width_px:
+        # Maintain aspect ratio while fitting to exact printer width in pixels
+        new_height = max(1, round(img.height * (width_px / img.width)))
+        img = img.resize((width_px, new_height), resample=Resampling.LANCZOS)
+    # Dither to 1-bit for the printer
+    img = img.convert("1", dither=Dither.FLOYDSTEINBERG)
+    rows = render.img_to_rows(img)
+    _print_rows(rows, width_chars, args.feed)
 
-    printer.write_command(Initialize())
-    printer.write_command(SetPrintWidth(48))
 
-    data = render.render_text(TEST_DATA, 48 * 8)
+def _add_common_print_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--feed",
+        type=int,
+        default=80,
+        help="Feed this many point-lines after printing. Default: 80",
+    )
 
-    for row in data:
-        printer.write_command(PrintRow(row))
 
-    printer.write_command(FeedLines(80))
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="kaori",
+        description="Kaori thermal printer CLI (fixed width 48mm / 384px)",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_md = sub.add_parser("md", help="Print Markdown from --text, file, or stdin")
+    _add_common_print_options(p_md)
+    p_md.add_argument(
+        "file",
+        nargs="?",
+        help="Markdown file path or '-' for stdin. Omit to read stdin.",
+    )
+    p_md.add_argument(
+        "-t",
+        "--text",
+        help="Markdown text to print (overrides file/stdin)",
+    )
+    p_md.set_defaults(func=cmd_print_md)
+
+    p_img = sub.add_parser("img", help="Print a raster image from file")
+    _add_common_print_options(p_img)
+    p_img.add_argument("file", help="Path to the image file")
+    p_img.set_defaults(func=cmd_print_img)
+
+    return parser
+
+
+def main() -> None:
+    parser = build_parser()
+    args = parser.parse_args()
+    try:
+        args.func(args)
+    except Exception as e:
+        # Provide a clean CLI error message and non-zero exit
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
