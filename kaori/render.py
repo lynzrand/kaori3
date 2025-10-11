@@ -88,11 +88,9 @@ def img_to_rows(img: PIL.Image.Image) -> list[bytes]:
     return rows
 
 
-def render_text(t: str, width_px: int) -> list[bytes]:
+def render_text(t: str, width_px: int) -> PIL.Image.Image:
     """
-    Renders the given text interpreted as Markdown, and output a list of byte
-    buffers, each representing a line of the rendered text in 1-bit big-endian
-    format.
+    Renders the given text interpreted as Markdown, and output the image
     """
 
     template = mk_template(t)
@@ -116,6 +114,4 @@ def render_text(t: str, width_px: int) -> list[bytes]:
 
     # Parse the PNG to in-memory buffer
     img = PIL.Image.open(BytesIO(screenshot)).convert("L")
-
-    rows = img_to_rows(img)
-    return rows
+    return img

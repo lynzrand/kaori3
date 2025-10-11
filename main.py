@@ -2,6 +2,9 @@ import argparse
 import sys
 from typing import Optional
 
+import escpos
+import escpos.printer
+
 from kaori import render
 from kaori.commands import (
     Initialize,
@@ -9,7 +12,7 @@ from kaori.commands import (
     PrintRow,
     FeedLines,
 )
-from kaori.usb import get_printer
+from kaori.usb import PRINTER_PRODUCT, PRINTER_VENDOR, get_printer
 import PIL.Image
 from PIL.Image import Resampling
 
@@ -46,7 +49,8 @@ def cmd_print_md(args: argparse.Namespace) -> None:
     width_chars: int = 48
     width_px = 48 * 8
     md_text = _read_markdown_input(args.text, args.file)
-    rows = render.render_text(md_text, width_px)
+    img = render.render_text(md_text, width_px)
+    rows = render.img_to_rows(img)
     _print_rows(rows, width_chars, args.feed)
 
 
