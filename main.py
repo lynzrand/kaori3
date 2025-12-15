@@ -19,6 +19,14 @@ from kaori.commands import (
 )
 from kaori import label
 from kaori.name_label import NameLabelRenderer
+from kaori.notion_integration import (
+    BoxNotFoundError,
+    NotionConfigError,
+    NotionManager,
+    NotionOperationError,
+    load_notion_config,
+    short_page_id,
+)
 from kaori.usb import get_printer
 import PIL.Image
 from PIL.Image import Resampling
@@ -95,23 +103,89 @@ def cmd_print_md(args: argparse.Namespace) -> None:
 
 def cmd_label(args: argparse.Namespace) -> None:
     console = Console()
+    try:
+        notion_config = load_notion_config()
+    except NotionConfigError as exc:
+        console.print(f"[red]{exc}[/red]")
+        return
+
+    notion = NotionManager(notion_config)
+    current_box_title: Optional[str] = None
+    current_box_id: Optional[str] = None
+
     console.print(
-        "[bold]Label mode[/bold]: enter a name per line. Blank input exits."
+        "[bold]Label mode[/bold]: enter a name per line. Use :box <title> to set the "
+        "current storage box (or :box unset). Blank input exits."
     )
+
+    def handle_box_command(command_args: str) -> None:
+        nonlocal current_box_title, current_box_id
+        arg = command_args.strip()
+        if not arg or arg.lower() in {"unset", "none", "clear"}:
+            current_box_title = None
+            current_box_id = None
+            console.print("Cleared current box selection.")
+            return
+        if arg.lower() in {"show", "status"}:
+            if current_box_title:
+                console.print(
+                    f"Current box: [bold]{current_box_title}[/bold] "
+                    f"({short_page_id(current_box_id or '')})"
+                )
+            else:
+                console.print("No box selected.")
+            return
+        try:
+            box_id = notion.resolve_box(arg)
+        except BoxNotFoundError as exc:
+            console.print(f"[red]{exc}[/red]")
+            return
+        except NotionOperationError as exc:
+            console.print(f"[red]{exc}[/red]")
+            return
+        current_box_title = arg
+        current_box_id = box_id
+        console.print(f"Box set to [bold]{arg}[/bold] ({short_page_id(box_id)}).")
+
     with NameLabelRenderer() as renderer:
         while True:
             try:
-                name = Prompt.ask("[green]Name[/green]", console=console).strip()
+                entry = Prompt.ask("[green]Name[/green]", console=console).strip()
             except (KeyboardInterrupt, EOFError):
                 console.print("\nExiting label mode.")
                 break
-            if not name:
+            if not entry:
                 console.print("Exiting label mode.")
                 break
-            label_img = renderer.render_name(name)
+            if entry.startswith(":"):
+                command = entry[1:].strip()
+                if command.startswith("box"):
+                    handle_box_command(command[3:].strip())
+                else:
+                    console.print(
+                        "[yellow]Unknown command. Use :box <title> or :box unset.[/yellow]"
+                    )
+                continue
+
+            try:
+                page_id = notion.create_item(entry, current_box_id)
+            except NotionOperationError as exc:
+                console.print(f"[red]{exc}[/red]")
+                continue
+
+            page_code = short_page_id(page_id)
+            label_img = renderer.render_label(entry, page_code)
             _process_label_image(label_img, args.dry_run)
             action = "Previewed" if args.dry_run else "Printed"
-            console.print(f"{action} label for [bold]{name}[/bold].")
+            if current_box_title:
+                console.print(
+                    f"{action} label for [bold]{entry}[/bold] "
+                    f"(Box: {current_box_title}, Notion {page_code})."
+                )
+            else:
+                console.print(
+                    f"{action} label for [bold]{entry}[/bold] (Notion {page_code})."
+                )
 
 
 def cmd_print_img(args: argparse.Namespace) -> None:

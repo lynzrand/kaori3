@@ -11,10 +11,11 @@ import playwright.sync_api as PS
 
 from kaori import label
 
-PADDING_MM = 1
-TEXT_MIN_HEIGHT_MM = 4
+PADDING_MM = 3
+TEXT_MIN_HEIGHT_MM = 5
 PADDING_PX = PADDING_MM * label.DOTS_PER_MM
 TEXT_MIN_HEIGHT_PX = TEXT_MIN_HEIGHT_MM * label.DOTS_PER_MM
+PAGE_ID_FONT_SIZE_PX = 16
 
 _STYLE = f"""
 @font-face {{
@@ -39,20 +40,34 @@ body {{
 #label {{
     padding: {PADDING_PX}px;
     box-sizing: border-box;
-    font-size: {TEXT_MIN_HEIGHT_PX}px;
-    line-height: 1.05;
-    text-align: left;
     display: flex;
+    flex-direction: column;
     align-items: flex-start;
     justify-content: flex-start;
     width: 100%;
     height: 100%;
 }}
+
+#name {{
+    font-size: {TEXT_MIN_HEIGHT_PX}px;
+    line-height: 1.05;
+    text-align: left;
+}}
+
+#page-id {{
+    margin-top: auto;
+    font-size: {PAGE_ID_FONT_SIZE_PX}px;
+    line-height: 1.2;
+    letter-spacing: 0.1em;
+}}
 """
 
 
-def _build_html(name: str) -> str:
+def _build_html(name: str, page_code: Optional[str]) -> str:
     safe_name = escape(name, quote=False)
+    code_html = (
+        f'<div id="page-id">{escape(page_code, quote=False)}</div>' if page_code else ""
+    )
     return f"""<!DOCTYPE html>
 <html>
   <head>
@@ -60,7 +75,10 @@ def _build_html(name: str) -> str:
     <style>{_STYLE}</style>
   </head>
   <body>
-    <div id="label">{safe_name}</div>
+    <div id="label">
+      <div id="name">{safe_name}</div>
+      {code_html}
+    </div>
   </body>
 </html>
 """
@@ -105,10 +123,10 @@ class NameLabelRenderer:
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         self.close()
 
-    def render_name(self, name: str) -> PIL.Image.Image:
+    def render_label(self, name: str, page_code: Optional[str]) -> PIL.Image.Image:
         if self._page is None:
             raise RuntimeError("Renderer is closed")
-        markup = _build_html(name)
+        markup = _build_html(name, page_code)
         self._page.set_content(markup)
         self._page.evaluate("document.fonts.ready")
         screenshot = self._page.screenshot(type="png", full_page=False)
