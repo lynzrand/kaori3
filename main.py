@@ -25,6 +25,7 @@ from kaori.notion_integration import (
     NotionManager,
     NotionOperationError,
     load_notion_config,
+    page_url,
     short_page_id,
 )
 from kaori.usb import get_printer
@@ -174,7 +175,7 @@ def cmd_label(args: argparse.Namespace) -> None:
                 continue
 
             page_code = short_page_id(page_id)
-            label_img = renderer.render_label(entry, page_code)
+            label_img = renderer.render_label(entry, page_code, page_url(page_id))
             _process_label_image(label_img, args.dry_run)
             action = "Previewed" if args.dry_run else "Printed"
             if current_box_title:
@@ -186,6 +187,36 @@ def cmd_label(args: argparse.Namespace) -> None:
                 console.print(
                     f"{action} label for [bold]{entry}[/bold] (Notion {page_code})."
                 )
+
+
+def cmd_label_list(args: argparse.Namespace) -> None:
+    console = Console()
+    try:
+        notion_config = load_notion_config()
+    except NotionConfigError as exc:
+        console.print(f"[red]{exc}[/red]")
+        return
+
+    notion = NotionManager(notion_config)
+    items: list[tuple[str, str]]
+    try:
+        items = notion.list_items()
+    except NotionOperationError as exc:
+        console.print(f"[red]{exc}[/red]")
+        return
+
+    if not items:
+        console.print("No items found to print.")
+        return
+
+    console.print(f"Printing {len(items)} labels from the items list.")
+    with NameLabelRenderer() as renderer:
+        for title, page_id in items:
+            page_code = short_page_id(page_id)
+            label_img = renderer.render_label(title, page_code, page_url(page_id))
+            _process_label_image(label_img, args.dry_run)
+            action = "Previewed" if args.dry_run else "Printed"
+            console.print(f"{action} label for [bold]{title}[/bold] (Notion {page_code}).")
 
 
 def cmd_print_img(args: argparse.Namespace) -> None:
@@ -205,8 +236,8 @@ def _add_common_print_options(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--feed",
         type=int,
-        default=80,
-        help="Feed this many point-lines after printing. Default: 80",
+        default=0,
+        help="Feed this many point-lines after printing. Default: 0",
     )
 
 
@@ -241,6 +272,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Render and display labels instead of printing",
     )
     p_label.set_defaults(func=cmd_label)
+
+    p_label_list = sub.add_parser(
+        "label-list",
+        help="Print labels for every page in the items list",
+    )
+    p_label_list.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Render and display labels instead of printing",
+    )
+    p_label_list.set_defaults(func=cmd_label_list)
 
     p_img = sub.add_parser("img", help="Print a raster image from file")
     _add_common_print_options(p_img)
