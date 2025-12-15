@@ -1,7 +1,13 @@
 import argparse
+from pathlib import Path
 import sys
+import tempfile
 import traceback
 from typing import Optional
+import webbrowser
+
+from rich.console import Console
+from rich.prompt import Prompt
 
 from kaori import render
 from kaori.commands import (
@@ -12,6 +18,7 @@ from kaori.commands import (
     FeedLines,
 )
 from kaori import label
+from kaori.name_label import NameLabelRenderer
 from kaori.usb import get_printer
 import PIL.Image
 from PIL.Image import Resampling
@@ -40,6 +47,28 @@ def _print_label(rows: list[bytes]) -> None:
             printer.write_command(PrintRow(row))
 
 
+def _display_label_preview(img: PIL.Image.Image) -> None:
+    """Save and open a preview of the label image for dry-run mode."""
+    with tempfile.NamedTemporaryFile("wb", suffix=".png", delete=False) as tmp:
+        img.save(tmp, format="PNG")
+        preview_path = Path(tmp.name)
+
+    opened = webbrowser.open(preview_path.as_uri())
+    notice = f"Dry-run: label preview saved to {preview_path}"
+    if opened:
+        print(f"{notice} (opened in default viewer)")
+    else:
+        print(f"{notice}. Open this file manually.")
+
+
+def _process_label_image(label_img: PIL.Image.Image, dry_run: bool) -> None:
+    if dry_run:
+        _display_label_preview(label_img)
+        return
+    rows = render.img_to_rows(label_img)
+    _print_label(rows)
+
+
 def _read_markdown_input(text: Optional[str], file: Optional[str]) -> str:
     """
     Resolve markdown input from one of:
@@ -64,13 +93,25 @@ def cmd_print_md(args: argparse.Namespace) -> None:
     _print_rows(rows, width_chars, args.feed)
 
 
-def cmd_print_label_md(args: argparse.Namespace) -> None:
-    width_px = label.WIDTH_PX
-    md_text = _read_markdown_input(args.text, args.file)
-    img = render.render_text(md_text, width_px)
-    label_img = label.to_label_canvas(img)
-    rows = render.img_to_rows(label_img)
-    _print_label(rows)
+def cmd_label(args: argparse.Namespace) -> None:
+    console = Console()
+    console.print(
+        "[bold]Label mode[/bold]: enter a name per line. Blank input exits."
+    )
+    with NameLabelRenderer() as renderer:
+        while True:
+            try:
+                name = Prompt.ask("[green]Name[/green]", console=console).strip()
+            except (KeyboardInterrupt, EOFError):
+                console.print("\nExiting label mode.")
+                break
+            if not name:
+                console.print("Exiting label mode.")
+                break
+            label_img = renderer.render_name(name)
+            _process_label_image(label_img, args.dry_run)
+            action = "Previewed" if args.dry_run else "Printed"
+            console.print(f"{action} label for [bold]{name}[/bold].")
 
 
 def cmd_print_img(args: argparse.Namespace) -> None:
@@ -117,19 +158,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_md.set_defaults(func=cmd_print_md)
 
     p_label = sub.add_parser(
-        "label", help="Print Markdown onto a 40mm x 30mm label (320x240px)"
+        "label",
+        help="Interactive name-label mode (enter a name per prompt)",
     )
     p_label.add_argument(
-        "file",
-        nargs="?",
-        help="Markdown file path or '-' for stdin. Omit to read stdin.",
+        "--dry-run",
+        action="store_true",
+        help="Render and display labels instead of printing",
     )
-    p_label.add_argument(
-        "-t",
-        "--text",
-        help="Markdown text to print (overrides file/stdin)",
-    )
-    p_label.set_defaults(func=cmd_print_label_md)
+    p_label.set_defaults(func=cmd_label)
 
     p_img = sub.add_parser("img", help="Print a raster image from file")
     _add_common_print_options(p_img)
