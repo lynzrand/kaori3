@@ -2,9 +2,6 @@ import argparse
 import sys
 from typing import Optional
 
-import escpos
-import escpos.printer
-
 from kaori import render
 from kaori.commands import (
     Initialize,
@@ -12,7 +9,7 @@ from kaori.commands import (
     PrintRow,
     FeedLines,
 )
-from kaori.usb import PRINTER_PRODUCT, PRINTER_VENDOR, get_printer
+from kaori.usb import get_printer
 import PIL.Image
 from PIL.Image import Resampling
 
