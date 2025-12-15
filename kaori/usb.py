@@ -19,6 +19,11 @@ def find_printer() -> Tuple[usb.core.Device, Any, Any]:
 
     dev = cast(usb.core.Device, dev)
 
+    for intf in dev.get_active_configuration():
+        i = intf.bInterfaceNumber
+        if dev.is_kernel_driver_active(i):
+            dev.detach_kernel_driver(i)
+
     # Ensure configuration is set
     dev.set_configuration()
     cfg = dev.get_active_configuration()
