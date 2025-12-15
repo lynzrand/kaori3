@@ -9,7 +9,6 @@ from notion_client import Client
 from notion_client.errors import APIResponseError
 
 STORAGE_TITLE_PROP = "Name"
-ITEM_TITLE_PROP = "Name"
 
 
 class NotionConfigError(RuntimeError):
@@ -30,6 +29,7 @@ class NotionConfig:
     storage_database: str
     items_database: str
     box_property: str
+    title_property: str
 
 
 def _parse_env_file(path: Path) -> dict[str, str]:
@@ -67,6 +67,7 @@ def load_notion_config(env_file: Optional[Path] = None) -> NotionConfig:
         storage_database=_require("NOTION_STORAGE_DATASOURCE"),
         items_database=_require("NOTION_ITEMS_DATASOURCE"),
         box_property=_require("NOTION_BOX_PROP"),
+        title_property=_require("NOTION_TITLE_PROP"),
     )
 
 
@@ -91,7 +92,7 @@ class NotionManager:
                 self._client.data_sources.query(
                     data_source_id=self._config.storage_database,
                     filter={
-                        "property": STORAGE_TITLE_PROP,
+                        "property": self._config.title_property,
                         "title": {"equals": title},
                     },
                     page_size=1,
@@ -115,7 +116,7 @@ class NotionManager:
     def create_item(self, name: str, box_page_id: Optional[str]) -> str:
         """Create a new Notion page for an item and return its page ID."""
         properties: dict[str, object] = {
-            ITEM_TITLE_PROP: {"title": [{"text": {"content": name}}]},
+            self._config.title_property: {"title": [{"text": {"content": name}}]},
         }
         if box_page_id:
             properties[self._config.box_property] = {"relation": [{"id": box_page_id}]}
